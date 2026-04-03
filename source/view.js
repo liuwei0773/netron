@@ -331,6 +331,10 @@ view.View = class {
         return this._target;
     }
 
+    get context() {
+        return this._context || null;
+    }
+
     set target(value) {
         if (this._target !== value) {
             if (this._target) {
@@ -734,6 +738,7 @@ view.View = class {
         this._sidebar.close();
         await this._timeout(2);
         try {
+            this._context = context;
             const model = await this._modelFactoryService.open(context);
             const format = [];
             if (model.format) {
@@ -1922,6 +1927,10 @@ view.Graph = class extends grapher.Graph {
         return this.view.options;
     }
 
+    get showQnnOpId() {
+        return this.view.context && this.view.context.showQnnOpId ? true : false;
+    }
+
     get values() {
         return this._values;
     }
@@ -2893,6 +2902,12 @@ view.Node = class extends grapher.Node {
             profile.tooltip = node.profile.tooltip || node.profile.label;
             profile.padding = 5;
         }
+        if (this.context.showQnnOpId && node.type && node.type.module === 'qti.aisw' && node.profile && Number.isInteger(node.profile.opId)) {
+            const opId = header.add(null, ['node-item-opid']);
+            opId.content = `OpId ${node.profile.opId.toString()}`;
+            opId.tooltip = `QNN OpId ${node.profile.opId.toString()}`;
+            opId.padding = 5;
+        }
         if (type === 'graph') {
             this.definition = header.add(null, styles);
             this.definition.content = '\u25CB';
@@ -3739,6 +3754,9 @@ view.NodeSidebar = class extends view.ObjectSidebar {
         }
         if (node.name) {
             this.addProperty('name', node.name, 'nowrap');
+        }
+        if (this._view.context.showQnnOpId && node.type && node.type.module === 'qti.aisw' && node.profile && Number.isInteger(node.profile.opId)) {
+            this.addProperty('opId', node.profile.opId.toString(), 'nowrap');
         }
         if (node.identifier) {
             this.addProperty('identifier', node.identifier, 'nowrap');
@@ -6674,6 +6692,10 @@ view.Context = class {
 
     get qnnProfilePath() {
         return this._context.qnnProfilePath || null;
+    }
+
+    get showQnnOpId() {
+        return this._context.showQnnOpId ? true : false;
     }
 
     get container() {

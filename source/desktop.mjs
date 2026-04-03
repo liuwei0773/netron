@@ -657,6 +657,7 @@ desktop.Context = class {
         this._stream = stream;
         this._entries = entries || new Map();
         this._qnnProfilePath = location && location.qnnProfilePath ? location.qnnProfilePath : null;
+        this._showQnnOpId = location && location.showQnnOpId ? true : false;
     }
 
     get identifier() {
@@ -673,6 +674,10 @@ desktop.Context = class {
 
     get qnnProfilePath() {
         return this._qnnProfilePath;
+    }
+
+    get showQnnOpId() {
+        return this._showQnnOpId;
     }
 
     async asset(file) {

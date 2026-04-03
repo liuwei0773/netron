@@ -141,6 +141,7 @@ app.Application = class {
     _parseCommandLine(argv) {
         let open = false;
         let qnnProfilePath = null;
+        let showQnnOpId = false;
         if (argv.length > 1) {
             const dirname = path.dirname(url.fileURLToPath(import.meta.url));
             const files = [];
@@ -149,6 +150,10 @@ app.Application = class {
                 if (arg === '--qnn-profile') {
                     i++;
                     qnnProfilePath = i < argv.length ? path.resolve(argv[i]) : null;
+                    continue;
+                }
+                if (arg === '--opid') {
+                    showQnnOpId = true;
                     continue;
                 }
                 if (!arg.startsWith('-') && arg !== path.dirname(dirname)) {
@@ -162,7 +167,7 @@ app.Application = class {
                 }
             }
             for (const file of files) {
-                this._openPath(file, { qnnProfilePath });
+                this._openPath(file, { qnnProfilePath, showQnnOpId });
                 open = true;
             }
         }
@@ -657,6 +662,9 @@ app.Application = class {
         }
         if (options.qnnProfilePath) {
             location.qnnProfilePath = options.qnnProfilePath;
+        }
+        if (options.showQnnOpId) {
+            location.showQnnOpId = true;
         }
         return location;
     }
