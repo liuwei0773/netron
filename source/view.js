@@ -138,6 +138,12 @@ view.View = class {
                         execute: async () => await this.export(`${this._host.document.title}.svg`),
                         enabled: () => this.activeTarget
                     });
+                    file.add({
+                        label: 'Export as &HTML',
+                        accelerator: 'CmdOrCtrl+Shift+Alt+E',
+                        execute: async () => await this.export(`${this._host.document.title}.html`),
+                        enabled: () => this.activeTarget
+                    });
                 }
                 const edit = this._menu.group('&Edit');
                 edit.add({
@@ -952,10 +958,11 @@ view.View = class {
         const window = this.host.window;
         const lastIndex = file.lastIndexOf('.');
         const extension = lastIndex === -1 ? 'png' : file.substring(lastIndex + 1).toLowerCase();
-        if (this.activeTarget && (extension === 'png' || extension === 'svg')) {
+        if (this.activeTarget && (extension === 'png' || extension === 'svg' || extension === 'html')) {
             const canvas = this._element('canvas');
             const clone = canvas.cloneNode(true);
             const document = this._host.document;
+            const escape = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             const applyStyleSheet = (element, name) => {
                 let rules = [];
                 for (const styleSheet of document.styleSheets) {
@@ -1008,6 +1015,38 @@ view.View = class {
             const data = new window.XMLSerializer().serializeToString(clone);
             if (extension === 'svg') {
                 const blob = new window.Blob([data], { type: 'image/svg' });
+                await this._host.export(file, blob);
+            }
+            if (extension === 'html') {
+                const title = lastIndex === -1 ? file : file.substring(0, lastIndex);
+                const content = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escape(title)}</title>
+<style>
+body {
+    margin: 0;
+    padding: 24px;
+    background: #f5f5f5;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.graph {
+    display: inline-block;
+    background: #fff;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+}
+svg {
+    display: block;
+}
+</style>
+</head>
+<body>
+<div class="graph">${data}</div>
+</body>
+</html>`;
+                const blob = new window.Blob([content], { type: 'text/html' });
                 await this._host.export(file, blob);
             }
             if (extension === 'png') {
