@@ -23,6 +23,49 @@ Netron has experimental support for TorchScript, MLIR, TensorFlow, OpenVINO, RKN
 
 **Python**: `pip install netron`, then run `netron [FILE]` or `netron.start('[FILE]')`.
 
+## This Branch
+
+This branch adds QNN profile overlays and HTML export support to the Electron app.
+
+### QNN Profile Overlay
+
+Open a QNN JSON model with an explicit profile file:
+
+```bash
+npx electron . /path/to/model_net.json --qnn-profile /path/to/profile.txt
+```
+
+Behavior:
+
+* When `--qnn-profile` is provided, Netron parses the profile and shows per-operator latency in `us`.
+* The selected run is the middle run by original execution order.
+  * Example: 20 runs -> use run 10.
+  * Example: 10 runs -> use run 5.
+* If `--qnn-profile` is not provided, no latency overlay is shown.
+
+To also show QNN `OpId`, pass `--opid` together with `--qnn-profile`:
+
+```bash
+npx electron . /path/to/model_net.json --qnn-profile /path/to/profile.txt --opid
+```
+
+Behavior:
+
+* `--qnn-profile` only: show latency.
+* `--qnn-profile --opid`: show latency and `OpId`.
+* `--opid` without `--qnn-profile`: no `OpId` is shown.
+
+### Export
+
+The Electron app in this branch can export the rendered graph as:
+
+* `PNG`
+* `SVG`
+* `HTML`
+
+Use `File` -> `Export...` and choose `HTML`, or use `File` -> `Export as HTML`.
+The exported HTML file is self-contained and embeds the rendered SVG graph.
+
 ## Models
 
 Sample model files to download or open using the browser version:
