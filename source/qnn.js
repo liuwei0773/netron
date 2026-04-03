@@ -36,6 +36,7 @@ qnn.ModelFactory = class {
             case 'qnn.json': {
                 const obj = context.value;
                 let weights = new Map();
+                let profile = null;
                 try {
                     if (obj['model.bin']) {
                         const name = obj['model.bin'].split('/').pop();
@@ -48,7 +49,12 @@ qnn.ModelFactory = class {
                 } catch {
                     // continue regardless of error
                 }
-                return new qnn.Model(metadata, obj, weights);
+                try {
+                    profile = await qnn.Profile.open(context);
+                } catch {
+                    // continue regardless of error
+                }
+                return new qnn.Model(metadata, obj, weights, profile);
             }
             case 'qnn.weights': {
                 const weights = context.value;
@@ -58,7 +64,13 @@ qnn.ModelFactory = class {
                 const base = parts.join('.');
                 const content = await context.fetch(`${base}_net.json`);
                 const obj = await content.read('json');
-                return new qnn.Model(metadata, obj, weights);
+                let profile = null;
+                try {
+                    profile = await qnn.Profile.open(content);
+                } catch {
+                    // continue regardless of error
+                }
+                return new qnn.Model(metadata, obj, weights, profile);
             }
             case 'qnn.serialized': {
                 throw new qnn.Error("File contains undocumented QNN serialized context.");
@@ -72,7 +84,7 @@ qnn.ModelFactory = class {
 
 qnn.Model = class {
 
-    constructor(metadata, obj, weights) {
+    constructor(metadata, obj, weights, profile) {
         this.format = 'QNN';
         if (obj.converter_command) {
             this.producer = obj.converter_command.split(' ').shift();
@@ -81,16 +93,20 @@ qnn.Model = class {
         if (obj.copyright_str) {
             this.metadata.push(new qnn.Argument('License', obj.copyright_str));
         }
-        this.modules = [new qnn.Graph(metadata, obj.graph, weights)];
+        if (profile && profile.summary) {
+            this.metadata.push(new qnn.Argument('Profile', profile.summary));
+        }
+        this.modules = [new qnn.Graph(metadata, obj.graph, weights, profile)];
     }
 };
 
 qnn.Graph = class {
 
-    constructor(metadata, obj, weights) {
+    constructor(metadata, obj, weights, profile) {
         this.inputs = [];
         this.outputs = [];
         this.nodes = [];
+        const nodesProfile = profile ? profile.nodes : null;
         const values = new Map();
         values.map = (name, type, tensor, quantization) => {
             type = type || null;
@@ -136,7 +152,7 @@ qnn.Graph = class {
         }
         const nodes = Object.entries(obj.nodes);
         for (const [name, obj] of nodes) {
-            const node = new qnn.Node(metadata, name, obj, values, weights);
+            const node = new qnn.Node(metadata, name, obj, values, nodesProfile ? nodesProfile.get(name) : null);
             this.nodes.push(node);
         }
     }
@@ -173,13 +189,14 @@ qnn.Value = class {
 
 qnn.Node = class {
 
-    constructor(metadata, name, obj, values) {
+    constructor(metadata, name, obj, values, profile) {
         this.name = name;
         this.type = { name: obj.type, ...metadata.type(obj.type) };
         this.type.module = obj.package;
         this.inputs = [];
         this.outputs = [];
         this.attributes = [];
+        this.profile = profile || null;
         const inputs = Array.isArray(obj.input_names) ? Array.from(obj.input_names).map((name) => values.map(name)) : [];
         if (Array.isArray(this.type.inputs) && inputs.length === this.type.inputs.length) {
             for (let i = 0; i < inputs.length; i++) {
@@ -216,6 +233,99 @@ qnn.Node = class {
                 this.attributes.push(argument);
             }
         }
+    }
+};
+
+qnn.Profile = class {
+
+    static async open(context) {
+        const file = context && typeof context.qnnProfilePath === 'string' ? context.qnnProfilePath : '';
+        if (!file) {
+            return null;
+        }
+        const content = await context.fetch(file);
+        const reader = await content.read('text');
+        const text = qnn.Profile._readAll(reader);
+        const profile = qnn.Profile.parse(text);
+        if (profile) {
+            profile.path = file;
+        }
+        return profile;
+    }
+
+    static parse(text) {
+        if (typeof text !== 'string' || !text.includes('Execute Stat')) {
+            return null;
+        }
+        const entries = [];
+        const expression = /Execute Stat (\d+)([\s\S]*?)(?=\nExecute Stat \d+|$)/g;
+        for (const match of text.matchAll(expression)) {
+            const index = Number.parseInt(match[1], 10);
+            const block = match[2];
+            const execute = block.match(/QNN accelerator \(execute\) time : (\d+)\s+us/);
+            const cycles = block.match(/Accelerator \(execute\) time \(cycles\) : (\d+)\s+cycles/);
+            if (!execute || !cycles) {
+                continue;
+            }
+            const executeUs = Number.parseInt(execute[1], 10);
+            const totalCycles = Number.parseInt(cycles[1], 10);
+            if (!Number.isFinite(executeUs) || !Number.isFinite(totalCycles) || totalCycles <= 0) {
+                continue;
+            }
+            const ratio = executeUs / totalCycles;
+            const nodes = new Map();
+            const nodeExpression = /^\s+(.+?):OpId_(\d+) \(cycles\) : (\d+)\s+cycles$/gm;
+            for (const nodeMatch of block.matchAll(nodeExpression)) {
+                const name = nodeMatch[1];
+                const opId = Number.parseInt(nodeMatch[2], 10);
+                const nodeCycles = Number.parseInt(nodeMatch[3], 10);
+                if (!name || name === 'Input' || name === 'Output' || !Number.isFinite(nodeCycles)) {
+                    continue;
+                }
+                nodes.set(name, {
+                    opId,
+                    cycles: nodeCycles,
+                    us: nodeCycles * ratio,
+                    label: qnn.Profile._formatUs(nodeCycles * ratio),
+                    tooltip: `Median execute stat #${index}: ${qnn.Profile._formatUs(nodeCycles * ratio)} (${nodeCycles.toString()} cycles, OpId ${opId.toString()})`
+                });
+            }
+            entries.push({ index, executeUs, totalCycles, nodes });
+        }
+        if (entries.length === 0) {
+            return null;
+        }
+        const sorted = Array.from(entries).sort((a, b) => a.executeUs - b.executeUs || a.index - b.index);
+        const median = sorted[Math.floor((sorted.length - 1) / 2)];
+        return {
+            index: median.index,
+            executeUs: median.executeUs,
+            totalCycles: median.totalCycles,
+            nodes: median.nodes,
+            summary: `median execute stat #${median.index} / ${entries.length} (${qnn.Profile._formatUs(median.executeUs)})`
+        };
+    }
+
+    static _readAll(reader) {
+        const lines = [];
+        for (;;) {
+            const line = reader.read('\n');
+            if (line === undefined) {
+                break;
+            }
+            lines.push(line);
+        }
+        return lines.join('\n');
+    }
+
+    static _formatUs(value) {
+        if (!Number.isFinite(value)) {
+            return '';
+        }
+        const digits = value >= 100 ? 1 : 2;
+        let content = value.toFixed(digits);
+        content = content.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
+        return `${content} us`;
     }
 };
 

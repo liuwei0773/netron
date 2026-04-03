@@ -714,6 +714,10 @@ browser.BrowserFileContext = class {
         return this._host.require(id);
     }
 
+    async list(/* folder, basename */) {
+        throw new Error('Directory listing not supported.');
+    }
+
     error(error, fatal) {
         this._host.exception(error, fatal);
     }
@@ -867,6 +871,10 @@ browser.Context = class {
 
     async require(id) {
         return this._host.require(id);
+    }
+
+    async list(/* folder, base */) {
+        throw new Error('Directory listing not supported.');
     }
 
     error(error, fatal) {

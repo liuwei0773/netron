@@ -36,6 +36,9 @@
 .node-item-type-quantization path { fill: rgb(80, 40, 0); }
 .node-item-type-attention path { fill: rgb(120, 60, 0); }
 
+.node-item-profile path { fill: rgb(196, 124, 0); }
+.node-item-profile text { fill: #fff; }
+
 .node-item-input path { fill: #fff; }
 .node-item-input:hover { cursor: pointer; }
 .node-item-input:hover path { fill: #fff; }
@@ -148,6 +151,8 @@
     .node-item-type-quantization path { fill: rgb(80, 40, 0, 0.7); }
     .node-item-type-attention path { fill: rgb(100, 50, 0, 0.7); }
     .node-item-type-custom path { fill: rgb(64, 64, 64, 0.7); }
+    .node-item-profile path { fill: rgba(196, 124, 0, 0.8); }
+    .node-item-profile text { fill: #f3e7cc; }
 
     .node-block > .node-block-background { fill: #404040; stroke: none; }
     .node-block .edge-path { stroke: #888; }

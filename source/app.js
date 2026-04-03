@@ -140,19 +140,30 @@ app.Application = class {
 
     _parseCommandLine(argv) {
         let open = false;
+        let qnnProfilePath = null;
         if (argv.length > 1) {
-            for (const arg of argv.slice(1)) {
-                const dirname = path.dirname(url.fileURLToPath(import.meta.url));
+            const dirname = path.dirname(url.fileURLToPath(import.meta.url));
+            const files = [];
+            for (let i = 1; i < argv.length; i++) {
+                const arg = argv[i];
+                if (arg === '--qnn-profile') {
+                    i++;
+                    qnnProfilePath = i < argv.length ? path.resolve(argv[i]) : null;
+                    continue;
+                }
                 if (!arg.startsWith('-') && arg !== path.dirname(dirname)) {
                     const extension = path.extname(arg).toLowerCase();
                     if (extension !== '' && extension !== '.js' && fs.existsSync(arg)) {
                         const stat = fs.statSync(arg);
                         if (stat.isFile() || stat.isDirectory()) {
-                            this._openPath(arg);
-                            open = true;
+                            files.push(arg);
                         }
                     }
                 }
+            }
+            for (const file of files) {
+                this._openPath(file, { qnnProfilePath });
+                open = true;
             }
         }
         return open;
@@ -164,8 +175,8 @@ app.Application = class {
             const queue = this._openQueue;
             this._openQueue = null;
             while (queue.length > 0) {
-                const file = queue.shift();
-                this._openPath(file);
+                const entry = queue.shift();
+                this._openPath(entry.path, entry.options);
             }
         }
         if (this._views.empty) {
@@ -198,9 +209,9 @@ app.Application = class {
         }
     }
 
-    _openPath(path) {
+    _openPath(path, options = {}) {
         if (this._openQueue) {
-            this._openQueue.push(path);
+            this._openQueue.push({ path, options });
             return;
         }
         if (path && path.length > 0) {
@@ -219,7 +230,7 @@ app.Application = class {
                     if (!view) {
                         view = this._views.openView();
                     }
-                    view.open(path);
+                    view.open(path, options);
                 }
             }
             this._updateRecents(exists ? path : undefined);
@@ -287,7 +298,7 @@ app.Application = class {
     _reload() {
         const view = this._views.activeView;
         if (view && view.path) {
-            view.open(view.path);
+            view.open(view.path, view.openOptions);
         }
     }
 
@@ -631,14 +642,22 @@ app.Application = class {
         }
     }
 
-    static location(path) {
+    static location(path, options = {}) {
+        const location = { path };
         if (process.platform !== 'win32') {
             const homeDir = os.homedir();
             if (path.startsWith(homeDir)) {
-                return { path, label: `~${path.substring(homeDir.length)}` };
+                location.label = `~${path.substring(homeDir.length)}`;
+            } else {
+                location.label = path;
             }
+        } else {
+            location.label = path;
         }
-        return { path, label: path };
+        if (options.qnnProfilePath) {
+            location.qnnProfilePath = options.qnnProfilePath;
+        }
+        return location;
     }
 };
 
@@ -727,9 +746,14 @@ app.View = class {
         return this._path;
     }
 
-    async open(path) {
+    get openOptions() {
+        return this._openOptions || {};
+    }
+
+    async open(path, options = {}) {
         this._openPath = path;
-        const location = app.Application.location(path);
+        this._openOptions = { ...options };
+        const location = app.Application.location(path, options);
         await new Promise((resolve) => {
             if (this._didFinishLoad) {
                 resolve();

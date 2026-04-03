@@ -2848,6 +2848,12 @@ view.Node = class extends grapher.Node {
         title.on('click', () => {
             this.context.activate(value);
         });
+        if (node.profile && node.profile.label) {
+            const profile = header.add(null, ['node-item-profile']);
+            profile.content = node.profile.label;
+            profile.tooltip = node.profile.tooltip || node.profile.label;
+            profile.padding = 5;
+        }
         if (type === 'graph') {
             this.definition = header.add(null, styles);
             this.definition.content = '\u25CB';
@@ -6627,6 +6633,10 @@ view.Context = class {
         return this._stream;
     }
 
+    get qnnProfilePath() {
+        return this._context.qnnProfilePath || null;
+    }
+
     get container() {
         if (this._context instanceof view.Container) {
             return this._context;
@@ -6641,6 +6651,10 @@ view.Context = class {
     async fetch(file) {
         const stream = await this._context.fetch(file, null, this._base);
         return new view.Context(this._context, file, stream);
+    }
+
+    async list(path) {
+        return this._context.list(path, this._base);
     }
 
     context(identifier, stream, entries) {
@@ -7103,6 +7117,10 @@ view.Container = class {
 
     async require(id) {
         return this._host.require(id);
+    }
+
+    async list(/* path, base */) {
+        throw new view.Error('Directory listing not supported.');
     }
 
     get entries() {

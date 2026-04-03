@@ -349,7 +349,7 @@ desktop.Host = class {
     async fetch(file, encoding, basename) {
         return new Promise((resolve, reject) => {
             const dirname = path.dirname(url.fileURLToPath(import.meta.url));
-            const pathname = path.join(basename || dirname, file);
+            const pathname = path.isAbsolute(file) ? file : path.join(basename || dirname, file);
             fs.stat(pathname, (err, stat) => {
                 if (err && err.code === 'ENOENT') {
                     reject(new Error(`The file '${file}' does not exist.`));
@@ -370,6 +370,26 @@ desktop.Host = class {
                 } else {
                     const stream = new node.FileStream(pathname, 0, stat.size, stat.mtimeMs);
                     resolve(stream);
+                }
+            });
+        });
+    }
+
+    async list(folder, basename) {
+        return new Promise((resolve, reject) => {
+            const dirname = path.dirname(url.fileURLToPath(import.meta.url));
+            const pathname = path.isAbsolute(folder) ? folder : path.join(basename || dirname, folder);
+            fs.readdir(pathname, { withFileTypes: true }, (err, entries) => {
+                if (err && err.code === 'ENOENT') {
+                    reject(new Error(`The directory '${folder}' does not exist.`));
+                } else if (err) {
+                    reject(err);
+                } else {
+                    resolve(entries.map((entry) => ({
+                        name: entry.name,
+                        isDirectory: entry.isDirectory(),
+                        isFile: entry.isFile()
+                    })));
                 }
             });
         });
@@ -434,12 +454,13 @@ desktop.Host = class {
     }
 
     async _context(location) {
-        const basename = path.basename(location);
-        const stat = fs.statSync(location);
+        const file = typeof location === 'string' ? { path: location } : location;
+        const basename = path.basename(file.path);
+        const stat = fs.statSync(file.path);
         if (stat.isFile()) {
-            const dirname = path.dirname(location);
+            const dirname = path.dirname(file.path);
             const stream = await this.fetch(basename, null, dirname);
-            return new desktop.Context(this, dirname, basename, stream);
+            return new desktop.Context(this, dirname, basename, stream, null, file);
         } else if (stat.isDirectory()) {
             const entries = new Map();
             const walk = (dir) => {
@@ -455,8 +476,8 @@ desktop.Host = class {
                     }
                 }
             };
-            walk(location);
-            return new desktop.Context(this, location, basename, null, entries);
+            walk(file.path);
+            return new desktop.Context(this, file.path, basename, null, entries, file);
         }
         throw new Error(`Unsupported path stat '${JSON.stringify(stat)}'.`);
     }
@@ -473,7 +494,7 @@ desktop.Host = class {
             this._view.show('welcome spinner');
             let context = null;
             try {
-                context = await this._context(path);
+                context = await this._context(location);
                 this._telemetry.set('session_engaged', 1);
             } catch (error) {
                 await this._view.error(error, 'Error while reading file.');
@@ -629,12 +650,13 @@ desktop.Host = class {
 
 desktop.Context = class {
 
-    constructor(host, folder, identifier, stream, entries) {
+    constructor(host, folder, identifier, stream, entries, location) {
         this._host = host;
         this._folder = folder;
         this._identifier = identifier;
         this._stream = stream;
         this._entries = entries || new Map();
+        this._qnnProfilePath = location && location.qnnProfilePath ? location.qnnProfilePath : null;
     }
 
     get identifier() {
@@ -649,12 +671,20 @@ desktop.Context = class {
         return this._entries;
     }
 
+    get qnnProfilePath() {
+        return this._qnnProfilePath;
+    }
+
     async asset(file) {
         return this._host.asset(file);
     }
 
     async fetch(file, encoding, base) {
         return this._host.fetch(file, encoding, base === undefined ? this._folder : base);
+    }
+
+    async list(folder, base) {
+        return this._host.list(folder, base === undefined ? this._folder : base);
     }
 
     async require(id) {
