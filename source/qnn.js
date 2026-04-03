@@ -295,8 +295,7 @@ qnn.Profile = class {
         if (entries.length === 0) {
             return null;
         }
-        const sorted = Array.from(entries).sort((a, b) => a.executeUs - b.executeUs || a.index - b.index);
-        const median = sorted[Math.floor((sorted.length - 1) / 2)];
+        const median = entries[Math.floor((entries.length - 1) / 2)];
         return {
             index: median.index,
             executeUs: median.executeUs,
